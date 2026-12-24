@@ -70,14 +70,7 @@ function load() {
   return fresh()
 }
 
-const firstVisit = (() => {
-  try {
-    return localStorage.getItem(KEY) === null
-  } catch {
-    return true
-  }
-})()
-let state = load()
+let state
 const listeners = new Set()
 
 function save() {
@@ -89,20 +82,32 @@ function save() {
   listeners.forEach((fn) => fn())
 }
 
-// A brand-new demo opens as the sample group's admin, so every screen has something to show.
-if (firstVisit && !getMyCode()) {
-  const admin = state.players.find((p) => p.is_admin)
-  const group = state.groups.find((g) => g.id === admin.group_id)
-  setMyCode(state.codes[admin.id], { id: group.id, name: group.name })
-  save()
-}
-
-// Other tabs of the demo stay in sync too.
-window.addEventListener('storage', (e) => {
-  if (e.key !== KEY) return
+// Runs only when the demo is really used: the live app has this file too, and there it must not
+// touch the phone (it used to leave every newcomer with a made-up code and group).
+function begin() {
+  let firstVisit = true
+  try {
+    firstVisit = localStorage.getItem(KEY) === null
+  } catch {
+    // private mode: always new
+  }
   state = load()
-  listeners.forEach((fn) => fn())
-})
+
+  // A brand-new demo opens as the sample group's admin, so every screen has something to show.
+  if (firstVisit && !getMyCode()) {
+    const admin = state.players.find((p) => p.is_admin)
+    const group = state.groups.find((g) => g.id === admin.group_id)
+    setMyCode(state.codes[admin.id], { id: group.id, name: group.name })
+    save()
+  }
+
+  // Other tabs of the demo stay in sync too.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return
+    state = load()
+    listeners.forEach((fn) => fn())
+  })
+}
 
 const copy = (x) => (x == null ? x : structuredClone(x))
 
@@ -197,6 +202,7 @@ const guardLastAdmin = (p, next) => {
 const nameTaken = (groupId, name) => groupPlayers(groupId).some((p) => p.active && p.name.trim().toLowerCase() === name.toLowerCase())
 
 export function createMockApi() {
+  begin()
   return {
     mode: 'demo',
 
