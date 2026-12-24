@@ -90,6 +90,14 @@ export function missingWinner(match, goals, winner) {
   return resultOf(s) !== winner || s[winner] === winGoals(match) - 1
 }
 
+// A finished match whose deciding goal was probably never marked: the score doesn't have the winner
+// ahead, or it ended before time with the winner one goal short of the limit.
+export function lacksGoal(match, goals) {
+  if (match.status !== 'finished') return false
+  if (!missingWinner(match, goals, match.winner)) return false
+  return resultOf(scoreOf(goals)) !== match.winner || match.clock_ms < limitFor(match.phase, match)
+}
+
 // Decides whether the match must change state right now. Returns null, or the fields to save.
 export function nextState(match, goals, now = Date.now()) {
   if (match.status !== 'live' || match.phase === 'break' || match.phase === 'penalties') return null

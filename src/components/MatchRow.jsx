@@ -2,7 +2,8 @@ import { TEAM } from '../lib/teamsMeta'
 import { t } from '../i18n'
 
 // One line in a list of matches: "משחק 2 · כחול 3 – 1 כתום" / "Game 2 · Blue 3 – 1 Orange".
-export default function MatchRow({ match, goals }) {
+// lacks: point out that its winning goal was never marked (admins, who can add it).
+export default function MatchRow({ match, goals, lacks = false }) {
   const a = goals.filter((g) => g.match_id === match.id && g.team === 'a').length
   const b = goals.filter((g) => g.match_id === match.id && g.team === 'b').length
   return (
@@ -15,7 +16,7 @@ export default function MatchRow({ match, goals }) {
       <span className={`side${match.winner === 'b' ? ' won' : ''}`} style={{ '--c': TEAM.b.color }}>
         <b>{b}</b> {TEAM.b.short}
       </span>
-      <span className="match-state">{match.status === 'live' ? <span className="live-dot">{t('match.liveTag')}</span> : '🏁'}</span>
+      <span className="match-state">{match.status === 'live' ? <span className="live-dot">{t('match.liveTag')}</span> : lacks ? <span role="img" aria-label={t('match.lacksGoal')}>⚠️</span> : '🏁'}</span>
     </a>
   )
 }

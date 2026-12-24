@@ -848,6 +848,7 @@ button.game-link { white-space: nowrap; }
 .goal-list .team-b .goal-dot { background: var(--team-b); }
 .goal-who { display: flex; flex-direction: column; font-weight: 600; }
 .goal-who small { color: var(--muted); font-weight: 400; }
+.goal-remove { margin-inline-start: auto; color: var(--muted); }
 
 .pick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .pick {

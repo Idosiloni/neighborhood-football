@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { breakLeft, missingWinner, nextState, remaining, resultOf, shownElapsed, startFields, REGULAR_MS, EXTRA_MS } from '../src/lib/clock.js'
+import { breakLeft, lacksGoal, missingWinner, nextState, remaining, resultOf, shownElapsed, startFields, REGULAR_MS, EXTRA_MS } from '../src/lib/clock.js'
 
 const T0 = Date.parse('2026-10-31T18:00:00Z')
 const live = (fields = {}) => ({ status: 'live', phase: 'regular', clock_ms: 0, running_since: new Date(T0).toISOString(), ...fields })
@@ -159,4 +159,16 @@ test('ending by hand: a goal is missing when the score does not say who won, or 
   assert.ok(!missingWinner(m, goals(1, 1), 'draw'))
   assert.ok(!missingWinner({ ...m, phase: 'penalties' }, goals(1, 1), 'a'))
   assert.ok(!missingWinner(live({ win_goals: 0 }), goals(0, 1), 'b'))
+})
+
+test('a finished match that lacks its winning goal (as on Nov 14)', () => {
+  const done = (phase, seconds, winner) => ({ status: 'finished', phase, period: 1, clock_ms: seconds * 1000, winner, match_minutes: 7, win_goals: 3, rules: {} })
+  assert.ok(lacksGoal(done('golden', 540, 'b'), goals(0, 0)))
+  assert.ok(lacksGoal(done('regular', 157, 'b'), goals(0, 2)))
+  assert.ok(lacksGoal(done('regular', 418, 'b'), goals(2, 2)))
+  assert.ok(!lacksGoal(done('regular', 420, 'b'), goals(0, 2))) // time ran out
+  assert.ok(!lacksGoal(done('golden', 540, 'a'), goals(1, 0)))
+  assert.ok(!lacksGoal(done('extra', 478, 'a'), goals(1, 0))) // stopped by hand while ahead
+  assert.ok(!lacksGoal(done('penalties', 540, 'a'), goals(1, 1)))
+  assert.ok(!lacksGoal(done('regular', 420, 'draw'), goals(1, 1)))
 })

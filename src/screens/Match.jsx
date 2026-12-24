@@ -3,7 +3,7 @@ import { api } from '../data'
 import { useLoad, useLiveUpdates, useTicker } from '../lib/hooks'
 import { useMember } from '../lib/member'
 import { useSchemaReady } from '../lib/schema'
-import { breakLeft, extraMs, formatClock, missingWinner, nextState, periodOf, phaseStart, remaining, rulesOf, scoreOf, shownElapsed, startFields, winGoals } from '../lib/clock'
+import { breakLeft, extraMs, formatClock, lacksGoal, missingWinner, nextState, periodOf, phaseStart, remaining, rulesOf, scoreOf, shownElapsed, startFields, winGoals } from '../lib/clock'
 import { TEAM } from '../lib/teamsMeta'
 import { go } from '../lib/router'
 import PageHeader from '../components/PageHeader'
@@ -129,7 +129,7 @@ function MatchBody({ id }) {
     seen.current = now
     if (!was) return
     const players = Object.fromEntries(data.players.map((p) => [p.id, p]))
-    const goal = now.goals > was.goals
+    const goal = now.goals > was.goals && was.status === 'live' // not one an admin adds afterwards
     const won = now.status === 'finished' && was.status === 'live'
     if (goal) {
       const g = goals.at(-1)
@@ -200,7 +200,8 @@ function MatchBody({ id }) {
 
   const addGoal = (team, scorer, assist) => {
     setSheet(null)
-    const goal = { id: newId(), match_id: id, team, scorer, assist, at_ms: shownElapsed(m), created_at: now() }
+    // Added after the match (an admin completing it): it goes last, at the end of the match.
+    const goal = { id: newId(), match_id: id, team, scorer, assist, at_ms: shownElapsed(m), created_at: (finished && m.ended_at) || now() }
     pitch.add({ type: 'goal', match: id, goal })
     navigator.vibrate?.(60)
   }
@@ -247,6 +248,11 @@ function MatchBody({ id }) {
     }
   }
 
+  // Fixing the goals of a finished match. The winner stays as it was.
+  const removeGoal = (g) => {
+    if (confirm(t('match.confirmRemoveGoal', { name: byId[g.scorer]?.name ?? t('match.unknown') }))) pitch.add({ type: 'undo', match: id, goalId: g.id })
+  }
+
   const takeControl = () => {
     writeManaging(id)
     setManaging(true)
@@ -256,7 +262,7 @@ function MatchBody({ id }) {
     <main className="page match-page">
       <PageHeader
         title={t('match.num', { num: m.num })}
-        back="#/tonight"
+        back={Date.now() - Date.parse(m.created_at) > 20 * 3600_000 ? '#/stats' : '#/tonight'}
         action={control && (
           <button className="icon-btn" aria-label={t('match.options')} onClick={() => setSheet({ kind: 'menu' })}><Icon name="more" /></button>
         )}
@@ -402,6 +408,13 @@ function MatchBody({ id }) {
       )}
 
       <button className="btn ghost" onClick={() => setSheet({ kind: 'lineup' })}>{t('match.lineups')}</button>
+      {finished && admin && (
+        <div className="card stack">
+          {lacksGoal(m, goals) && <strong>{t('match.lacksGoal')}</strong>}
+          <button className="btn ghost" onClick={() => setSheet({ kind: 'pickTeam' })}>{t('match.addMissing')}</button>
+          <small className="muted">{t('match.addMissingHint')}</small>
+        </div>
+      )}
       {finished && admin && <button className="link-btn danger" onClick={deletePlayed}>{t('match.deletePlayed')}</button>}
 
       {goals.length > 0 && (
@@ -416,6 +429,9 @@ function MatchBody({ id }) {
                   ⚽ {byId[g.scorer]?.name ?? t('match.unknown')}
                   {g.assist && byId[g.assist] && <small>{t('match.assistBy', { name: byId[g.assist].name })}</small>}
                 </span>
+                {finished && admin && (
+                  <button className="icon-btn flat goal-remove" aria-label={t('match.removeGoal')} onClick={() => removeGoal(g)}><Icon name="close" size={16} /></button>
+                )}
               </li>
             ))}
           </ol>
@@ -435,6 +451,15 @@ function MatchBody({ id }) {
             if (sheet.ending) finish(sheet.team)
           }}
         />
+      )}
+      {sheet?.kind === 'pickTeam' && (
+        <Sheet title={t('match.whichTeam')} onClose={() => setSheet(null)}>
+          <div className="row">
+            {['a', 'b'].map((side) => (
+              <button key={side} className={`btn team-${side}-bg`} onClick={() => setSheet({ kind: 'goal', team: side })}>{TEAM[side].name}</button>
+            ))}
+          </div>
+        </Sheet>
       )}
       {sheet?.kind === 'lineup' && (
         <Sheet title={t('match.lineupsTitle', { num: m.num })} onClose={() => setSheet(null)}>
