@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { api } from '../data'
 import { useLoad } from '../lib/hooks'
 import { useMember } from '../lib/member'
@@ -193,10 +193,18 @@ function Body({ matchId }) {
         <>
           {['a', 'b', 'bench'].map((to) => {
             const ids = turn.moved.filter((x) => x.to === to).map((x) => x.id)
-            return ids.length > 0 && (
-              <p key={to} className="note">{to === 'bench'
-                ? t('match.three.movedWaiting', { names: names(ids) })
-                : t('match.three.moved', { names: names(ids), team: TEAM[to].name })}</p>
+            // His team goes off and he stays in the same bibs, filling in for the team that comes in.
+            const stay = to === 'bench' ? [] : ids.filter((id) => match[`team_${to}`].includes(id))
+            const move = ids.filter((id) => !stay.includes(id))
+            return (
+              <Fragment key={to}>
+                {stay.length > 0 && <p className="note">{t('match.three.fillsIn', { names: names(stay), team: TEAM[to].name })}</p>}
+                {move.length > 0 && (
+                  <p className="note">{to === 'bench'
+                    ? t('match.three.movedWaiting', { names: names(move) })
+                    : t('match.three.moved', { names: names(move), team: TEAM[to].name })}</p>
+                )}
+              </Fragment>
             )
           })}
           {turn.joined.length > 0 && <p className="note">{t('match.three.joined', { names: names(turn.joined) })}</p>}
