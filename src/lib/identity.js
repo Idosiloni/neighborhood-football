@@ -75,3 +75,19 @@ export function followGroupLink() {
   if (group) write(KEY, group.code)
   window.history.replaceState(null, '', window.location.pathname + window.location.hash)
 }
+
+// Phones that opened the live app before Dec 2026 were left with the demo's made-up group and code.
+// Takes them out once, and nothing else.
+export function forgetDemo() {
+  const DEMO = 'football-demo-v3'
+  const saved = read(DEMO)
+  if (!saved) return
+  try {
+    for (const code of Object.values(JSON.parse(saved).codes ?? {})) {
+      if (code === getMyCode() || myGroups().some((g) => g.code === code)) forgetMyCode(code)
+    }
+  } catch {
+    // unreadable: only remove it
+  }
+  write(DEMO, null)
+}
