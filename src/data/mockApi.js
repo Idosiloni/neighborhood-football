@@ -10,7 +10,7 @@ import { compareNames, language, t } from '../i18n'
 import { matchRules, optionsOf, optionsPatch, validOptions } from '../lib/options'
 import { ALL_ATTRS, combine, FIELD_ATTRS, MIN_RATERS } from '../lib/attributes'
 
-const KEY = 'football-demo-v3'
+const KEY = 'football-demo-three'
 
 // The demo's made-up players: [Hebrew name, English name, emoji, position, can play in goal].
 const SAMPLE = [
@@ -28,6 +28,12 @@ const SAMPLE = [
   ['טל', 'Taylor', '🐺', 'mid', false],
   ['בני', 'Ben', '🧤', 'gk', true],
   ['אורי', 'Riley', '💪', 'any', false],
+  ['ליאור', 'Leo', '🐻', 'mid', false],
+  ['עידן', 'Eden', '🦊', 'def', false],
+  ['יובל', 'Jules', '🐸', 'att', false],
+  ['מתן', 'Matt', '🐼', 'mid', false],
+  ['ניר', 'Neil', '🦉', 'any', false],
+  ['רועי', 'Roy', '🐬', 'def', false],
 ]
 
 const newId = () => crypto.randomUUID()
@@ -39,12 +45,13 @@ const now = () => new Date().toISOString()
 function fresh() {
   // The demo starts in the language the phone is in when it first opens.
   const english = language() === 'en'
-  const group = { id: newId(), name: t('common.appName'), join_code: newJoinCode(), weekday: 6, kickoff: '9:30' }
+  const group = { id: newId(), name: english ? 'Demo: 3 teams' : 'הדגמה: 3 קבוצות', join_code: newJoinCode(), weekday: 6, kickoff: '9:30' }
   const players = SAMPLE.map(([heName, enName, emoji, position, can_gk], i) => ({
     name: english ? enName : heName,
     id: newId(), group_id: group.id, emoji, photo: null, ...fromPositions(positionsOf({ position, can_gk })), active: true,
     is_admin: i === 0, claimed_at: i < 10 ? now() : null,
   }))
+  const night = { id: newId(), group_id: group.id, day: today(), cancelled: false, created_at: now() }
   // Everyone ranks everyone in the sample order, so the demo has ratings to balance with.
   const ballots = players.map((p) => ({ voter_id: p.id, ranking: players.map((x) => x.id) }))
   return {
@@ -52,8 +59,9 @@ function fresh() {
     players,
     codes: Object.fromEntries(players.map((p) => [p.id, newCode()])),
     ballots,
-    nights: [],
-    attendance: [],
+    // 17 already here today, so the three teams are one tap away; three more can still arrive.
+    nights: [night],
+    attendance: players.slice(0, 17).map((p, i) => ({ night_id: night.id, player_id: p.id, group_id: group.id, arrived_at: new Date(Date.now() - (60 - i) * 60_000).toISOString() })),
     matches: [],
     goals: [],
     mvp: [],
