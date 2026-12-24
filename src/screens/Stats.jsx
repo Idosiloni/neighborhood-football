@@ -12,6 +12,8 @@ import Loading from '../components/Loading'
 import { teamOfTheWeek } from '../lib/week'
 import { useOptions, useSchedule } from '../lib/schedule'
 import { dayLabel } from '../lib/dates'
+import { lacksGoal } from '../lib/clock'
+import MatchRow from '../components/MatchRow'
 
 // Labels come from stats.boards.<key>, read when shown.
 const BOARDS = [
@@ -47,8 +49,8 @@ function StatsBody() {
   const opts = useOptions()
   const schedule = useSchedule()
   const { data, reload } = useLoad(async () => {
-    const [players, history, seasons] = await Promise.all([api.listPlayers(), api.getHistory(), api.listSeasons()])
-    return { players, history, seasons }
+    const [players, history, seasons, admin] = await Promise.all([api.listPlayers(), api.getHistory(), api.listSeasons(), api.getAdmin().catch(() => false)])
+    return { players, history, seasons, admin }
   }, [])
   useLiveUpdates(reload)
 
@@ -62,11 +64,11 @@ function StatsBody() {
     const h = historyIn(data.history, period)
     const stats = computeStats(data.players, h.matches, h.goals, h.mvp)
     const week = teamOfTheWeek(data.players, data.history, { size: schedule.team_size ?? 6, mvp: opts.mvp, assists: opts.assists })
-    return { stats, week, awards: computeAwards(stats), byId: Object.fromEntries(data.players.map((p) => [p.id, p])) }
+    return { h, stats, week, awards: computeAwards(stats), byId: Object.fromEntries(data.players.map((p) => [p.id, p])) }
   }, [data, period, schedule.team_size, opts.mvp, opts.assists])
 
   if (!view) return <Loading />
-  const { stats, week, awards, byId } = view
+  const { h, stats, week, awards, byId } = view
 
   // Seasons: the current one, the earlier ones (newest first), and all time.
   const chips = periods.length
@@ -193,6 +195,37 @@ function StatsBody() {
           ))}
         </ol>
       </section>
+
+      <PastGames history={h} admin={data.admin} />
     </>
+  )
+}
+
+// Every game day with its matches, newest first, folded. Admins see where a goal was never marked.
+function PastGames({ history, admin }) {
+  const days = [...history.nights]
+    .sort((x, y) => y.day.localeCompare(x.day))
+    .map((n) => ({ ...n, matches: history.matches.filter((m) => m.night_id === n.id && m.status === 'finished').sort((x, y) => x.num - y.num) }))
+    .filter((n) => n.matches.length > 0)
+  const lacks = (m) => admin && lacksGoal(m, history.goals.filter((g) => g.match_id === m.id))
+
+  return (
+    <section className="stack">
+      <h2 className="section-title">{t('stats.pastTitle')}</h2>
+      {days.map((n) => {
+        const missing = n.matches.filter(lacks).length
+        return (
+          <details key={n.id} className="card fold">
+            <summary>
+              <strong>{t('stats.pastDay', { count: n.matches.length, day: dayLabel(n.day) })}</strong>
+              {missing > 0 && <small className="muted"> · {t('stats.pastLacks', { count: missing })}</small>}
+            </summary>
+            <div className="stack">
+              {n.matches.map((m) => <MatchRow key={m.id} match={m} goals={history.goals} lacks={lacks(m)} />)}
+            </div>
+          </details>
+        )
+      })}
+    </section>
   )
 }

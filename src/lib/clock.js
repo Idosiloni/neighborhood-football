@@ -82,6 +82,22 @@ export function scoreOf(goals) {
 // 'a', 'b' or 'draw'.
 export const resultOf = (s) => (s.a > s.b ? 'a' : s.b > s.a ? 'b' : 'draw')
 
+// Ending by hand with this winner: is a goal probably missing? Yes when the score doesn't have them
+// ahead, or when they are one goal short of the goal that ends the match. Not after penalties.
+export function missingWinner(match, goals, winner) {
+  if (match.phase === 'penalties' || (winner !== 'a' && winner !== 'b')) return false
+  const s = scoreOf(goals)
+  return resultOf(s) !== winner || s[winner] === winGoals(match) - 1
+}
+
+// A finished match whose deciding goal was probably never marked: the score doesn't have the winner
+// ahead, or it ended before time with the winner one goal short of the limit.
+export function lacksGoal(match, goals) {
+  if (match.status !== 'finished') return false
+  if (!missingWinner(match, goals, match.winner)) return false
+  return resultOf(scoreOf(goals)) !== match.winner || match.clock_ms < limitFor(match.phase, match)
+}
+
 // Decides whether the match must change state right now. Returns null, or the fields to save.
 export function nextState(match, goals, now = Date.now()) {
   if (match.status !== 'live' || match.phase === 'break' || match.phase === 'penalties') return null
