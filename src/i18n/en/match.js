@@ -141,6 +141,7 @@ export default {
     help: '3 balanced teams that stay together. Winners stay on, and the waiting team replaces the losers.',
     changeWaiting: 'Another team waits first',
     whoStays: 'A tie: who stays on?',
+    fillsIn: 'Playing on with the {team} to make up the numbers: {names}. Not right? Change it under "Swaps".',
     moved: 'Joining the {team} to even out the numbers: {names}. Not right? Change it under "Swaps".',
     movedWaiting: 'Joining the waiting team to even out the numbers: {names}.',
     joined: 'Just arrived and got a team: {names}.',
