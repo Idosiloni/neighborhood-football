@@ -444,10 +444,10 @@ export function createMockApi() {
     async addGoal(fields) {
       requireMember()
       if (!inMyGroup(state.matches.find((m) => m.id === fields.match_id))) throw new Error('not allowed')
+      if (state.goals.some((x) => x.id === fields.id)) return
       const g = { id: newId(), group_id: myGroupId(), scorer: null, assist: null, at_ms: 0, created_at: now(), ...fields }
       state.goals.push(g)
       save()
-      return copy(g)
     },
     async deleteGoal(id) {
       state.goals = state.goals.filter((g) => !(inMyGroup(g) && g.id === id))

@@ -9,6 +9,9 @@ export default {
     title: 'עוד אין משחקים שהסתיימו',
     text: 'אחרי המשחק הראשון יופיעו כאן כתר השערים, הצמד הזהב ועוד.',
   },
+  pastTitle: 'המשחקים שהיו',
+  pastDay: { one: '{day}: משחק אחד', two: '{day}: שני משחקים', other: '{day}: {count} משחקים' },
+  pastLacks: { one: 'במשחק אחד חסר גול', two: 'בשני משחקים חסר גול', other: 'ב-{count} משחקים חסר גול' },
   boardsTitle: 'טבלאות',
   boards: {
     goals: 'שערים',

@@ -319,6 +319,15 @@ test('v2 RLS: rolled-back writes left the fixtures as they were', async () => {
   assert.equal(await count(db, `select count(*)::int as n from public.matches where id = $1 and clock_ms = 0`, [fxMatch]), 1)
 })
 
+test('a goal sent twice with its own id (the first answer got lost) counts once', async () => {
+  const id = '5b0a1c1e-0000-4000-8000-000000000001'
+  const sql = `insert into public.goals (id, match_id, team, scorer, assist, at_ms, created_at)
+    values ('${id}', '${fxMatch}', 'a', null, null, 7, now()) on conflict (id) do nothing`
+  for (let i = 0; i < 2; i++) assert.ok(!(await as(db, MEMBER, sql)).error)
+  assert.equal(await count(db, 'select count(*)::int as n from public.goals where id = $1', [id]), 1)
+  await db.query('delete from public.goals where id = $1', [id])
+})
+
 test('v2 RLS: members and the admin read nights, attendance, matches, goals; nobody else does', async () => {
   for (const [label, who] of [['member', MEMBER], ['admin', 'admin']])
     for (const t of ['nights', 'attendance', 'matches', 'goals']) {

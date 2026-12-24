@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { currentGroup, getMyCode } from '../lib/identity'
 import { GAME, pickSettings } from '../lib/dates'
 import { optionsPatch } from '../lib/options'
+import { isFinal } from '../lib/outbox.js'
 
 // '*' so newer columns show up once the schema update has been run.
 // Everything but the photo itself (see lib/photos.js): photo_v says which photo he has.
@@ -48,12 +49,15 @@ export function createSupabaseApi(url, key) {
   return {
     mode: 'live',
 
+    // No answer at all (no signal) is not an answer: both throw, and the caller tries again.
     async schemaVersion() {
       const { data, error } = await db.rpc('schema_version')
+      if (error && !isFinal(error)) throw error
       return error ? 1 : data
     },
     async isMember() {
       const { data, error } = await db.rpc('is_member')
+      if (error && !isFinal(error)) throw error
       return !error && data === true
     },
 
@@ -184,9 +188,10 @@ export function createSupabaseApi(url, key) {
       return check(await db.from('matches').insert(fields).select().single())
     },
     // onlyLive: change it only if nobody finished it meanwhile (two phones pressing at once).
-    async updateMatch(id, fields, { onlyLive = false } = {}) {
+    async updateMatch(id, fields, { onlyLive = false, signal } = {}) {
       let q = db.from('matches').update(fields).eq('id', id)
       if (onlyLive) q = q.eq('status', 'live')
+      if (signal) q = q.abortSignal(signal)
       return check(await q.select()).at(0) ?? null
     },
     async deleteMatch(id) {
@@ -197,11 +202,16 @@ export function createSupabaseApi(url, key) {
       if (matchId) q = q.eq('match_id', matchId)
       return check(await q)
     },
-    async addGoal(fields) {
-      return check(await db.from('goals').insert(fields).select().single())
+    // The goal brings its own id, so sending it again (the first answer got lost) doesn't count it twice.
+    async addGoal(goal, { signal } = {}) {
+      let q = db.from('goals').upsert(goal, { onConflict: 'id', ignoreDuplicates: true })
+      if (signal) q = q.abortSignal(signal)
+      check(await q)
     },
-    async deleteGoal(id) {
-      check(await db.from('goals').delete().eq('id', id))
+    async deleteGoal(id, { signal } = {}) {
+      let q = db.from('goals').delete().eq('id', id)
+      if (signal) q = q.abortSignal(signal)
+      check(await q)
     },
     // Everything the stats need, all of it (paged).
     async getHistory() {

@@ -117,3 +117,10 @@ Profile field rules (create_group, join_team, claim_player, update_my_profile): 
 Running schema.sql moves every row without a group into one new group named "כדורגל שכונה", keeping the old
 join code and weekly schedule, then drops `settings` and `schedule`. That group has no admin until
 supabase/make_admin.sql is run with the owner's player name.
+
+## Writes from the phone running a match (outbox)
+
+Goals, undo, the clock and the result don't go straight to the API: `Match.jsx` adds them to `pitch`
+(`src/lib/pitch.js`, logic in `src/lib/outbox.js`). They show at once, are kept in `localStorage`, and are
+sent one by one, again and again until the server answers. `addGoal` therefore gets a goal with its own
+`id` and `created_at`, and sending the same goal twice must count once.

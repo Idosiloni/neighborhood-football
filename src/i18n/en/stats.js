@@ -9,6 +9,9 @@ export default {
     title: 'No finished games yet',
     text: 'After the first game, the Golden Boot, the dynamic duo and more show up here.',
   },
+  pastTitle: 'Past games',
+  pastDay: { one: '{day}: 1 game', other: '{day}: {count} games' },
+  pastLacks: { one: '1 game is missing a goal', other: '{count} games are missing a goal' },
   boardsTitle: 'Leaderboards',
   boards: {
     goals: 'Goals',
