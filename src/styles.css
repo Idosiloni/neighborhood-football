@@ -298,6 +298,9 @@ p { margin: 0; }
 .lineup-tabs button { min-height: 42px; border: 0; background: var(--surface); font-weight: 700; color: var(--muted); }
 .lineup-tabs button.on.side-a { background: var(--team-a); color: var(--team-a-ink); }
 .lineup-tabs button.on.side-b { background: var(--team-b); color: var(--team-b-ink); }
+.lineup-tabs.three { grid-template-columns: repeat(3, 1fr); }
+.lineup-tabs button.on.side-c { background: #475569; color: #ffffff; }
+.lineup-tabs .count { opacity: 0.75; font-weight: 600; }
 .pitch {
   position: relative;
   display: flex;
@@ -337,10 +340,12 @@ p { margin: 0; }
 .spot .avatar { background: #fff; box-shadow: 0 0 0 3px #fff, 0 4px 10px rgb(0 0 0 / 0.3); }
 .spot.side-a .avatar { box-shadow: 0 0 0 3px var(--team-a), 0 4px 10px rgb(0 0 0 / 0.3); }
 .spot.side-b .avatar { box-shadow: 0 0 0 3px var(--team-b), 0 4px 10px rgb(0 0 0 / 0.3); }
+.spot.side-c .avatar { box-shadow: 0 0 0 3px #94a3b8, 0 4px 10px rgb(0 0 0 / 0.3); }
 .spot.rotating .rotating-glove { width: 46px; height: 46px; border-radius: 50%; border: 2px dashed rgb(255 255 255 / 0.8); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; }
 .pitch-label { position: absolute; bottom: 14px; inset-inline-start: 16px; font-family: var(--display); font-size: 1.4rem; background: rgb(0 0 0 / 0.25); padding: 0 8px; border-radius: 6px; }
 .view-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--sunken); border-radius: 12px; padding: 4px; }
 .view-toggle.three { grid-template-columns: repeat(3, 1fr); }
+.view-toggle.four { grid-template-columns: 1fr 1fr; }
 .view-toggle button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; font-weight: 700; color: var(--muted); }
 .view-toggle button.on { background: var(--surface); color: var(--grass-text); box-shadow: var(--shadow); }
 .signup.cancelled { border-top-color: var(--muted); }

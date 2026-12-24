@@ -52,19 +52,21 @@ async function canvasWith(title, sub) {
 
 const toJpeg = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
 
-// The two teams side by side (in Hebrew team A on the right, like the scoreboard), and who waits.
-export async function drawTeams({ title, sub, teamA, teamB, bench }) {
+// The teams side by side (in Hebrew team A on the right, like the scoreboard), and who waits.
+// teamC: the third team of a three-team day, in a column of its own (then nobody is left in bench).
+export async function drawTeams({ title, sub, teamA, teamB, teamC = null, bench = [] }) {
   const { canvas, ctx } = await canvasWith(title, sub)
-  const colW = 450
-  const gap = 60
-  const left = (W - 2 * colW - gap) / 2
-  const sides = isRTL() ? [['a', teamA, left + colW + gap], ['b', teamB, left]] : [['a', teamA, left], ['b', teamB, left + colW + gap]]
-  const rows = Math.max(teamA.length, teamB.length)
+  const cols = [['a', teamA], ['b', teamB], ...(teamC ? [['c', teamC]] : [])]
+  const colW = teamC ? 316 : 450
+  const gap = teamC ? 26 : 60
+  const left = (W - cols.length * colW - (cols.length - 1) * gap) / 2
+  const sides = cols.map(([side, names], i) => [side, names, left + (isRTL() ? cols.length - 1 - i : i) * (colW + gap)])
+  const rows = Math.max(...cols.map(([, names]) => names.length))
   const rowH = Math.min(100, (H - 620) / Math.max(rows, 1))
   for (const [side, names, x] of sides) {
-    const c = PALETTE[teamColor(side)]
+    const c = side === 'c' ? { bg: '#475569', ink: '#ffffff' } : PALETTE[teamColor(side)]
     round(ctx, x, 260, colW, 110, 24, c.bg)
-    text(ctx, TEAM[side].name, x + colW / 2, 335, { size: 56, color: c.ink, max: colW - 40 })
+    text(ctx, side === 'c' ? t('match.three.waitingTeam') : TEAM[side].name, x + colW / 2, 335, { size: teamC ? 46 : 56, color: c.ink, max: colW - 40 })
     round(ctx, x, 390, colW, rowH * rows + 40, 24, 'rgba(255,255,255,0.12)')
     names.forEach((name, i) => text(ctx, name, x + colW / 2, 390 + 20 + rowH * (i + 0.7), { size: Math.min(44, rowH * 0.6), weight: 600, max: colW - 40 }))
   }

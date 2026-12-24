@@ -102,6 +102,10 @@ Phones listen on channel `g:<group id>` (broadcast, event `change`) and reload.
   longer goes off, level = A stays) — night/match must be in the caller's group,
   else `not allowed`. Algorithms = `splitTeams` / `suggestRotation` in src/lib/teams.js; ratings from the
   group's ballots only (50 without votes).
+- Three teams for the day (src/lib/threeTeams.js, no database change): `matches.bench` holds the third team.
+  splitThree calls make_teams 6 times, each time with another of the three on the bench, so ratings stay in the
+  database; nextThree (who plays next) runs on the phone and needs no ratings. A match counts as a three-team one
+  when its bench is about a team's size (hasThirdTeam), so older versions of the app still read it as usual.
 - `vote_mvp(p_code, p_match, p_player)`, `mvp_tally()` (caller's group), `my_mvp_votes(p_code)`.
 
 Profile field rules (create_group, join_team, claim_player, update_my_profile): `emoji` blank → keep

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { suggestRotation, imbalance, stayingSide } from '../src/lib/teams.js'
+import { nextThree, orderThree, splitThree, threeSizes } from '../src/lib/threeTeams.js'
 
 const SCHEMA = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8')
 const SCHEMA_V1 = readFileSync(new URL('./fixtures/schema_v1.sql', import.meta.url), 'utf8')
@@ -1786,4 +1787,72 @@ test('delete_me: name, photo, code and ratings are gone; past matches keep an an
   const solo = await newGroup(ndb, 'Solo', { adminName: 'only', main: false })
   assert.ok(!(await as(ndb, 'anon', 'select public.delete_me($1)', [solo.adminCode])).error)
   assert.equal(await count(ndb, 'select count(*)::int as n from public.groups where id = $1', [solo.id]), 0)
+})
+
+// ═════════════ Three teams for the day: only what the database already had (no schema change) ═════════════
+
+test('three teams: a whole evening on the real make_teams, matches and suggest_rotation', async () => {
+  const TG = await newGroup(ndb, 'Three', { adminName: 'x0', main: false })
+  const who = { code: TG.adminCode }
+  const players = [{ id: TG.adminId, position: 'any' }]
+  for (let i = 1; i < 20; i++) {
+    const position = i === 3 || i === 9 ? 'gk' : 'any'
+    const { id } = await one(ndb, 'insert into public.players (group_id, name, position) values ($1, $2, $3) returning id', [TG.id, `x${i}`, position])
+    players.push({ id, position })
+  }
+  const { rows: codes } = await ndb.query('select c.code from public.player_codes c join public.players p on p.id = c.player_id where p.group_id = $1', [TG.id])
+  const strong = players.map((p) => p.id) // everyone agrees: x0 is the best, x19 the weakest
+  for (const { code } of codes) await as(ndb, { code }, 'select public.submit_ballot($1, $2)', [code, strong])
+  const { rows: scores } = await ndb.query('select * from private.player_scores($1)', [TG.id])
+  const score = Object.fromEntries(scores.map((r) => [r.player_id, Number(r.score)]))
+
+  const night = (await as(ndb, who, `insert into public.nights (day) values ('2026-12-26') returning id`)).rows[0].id
+  const arrive = async (from, to) => {
+    for (let i = from; i < to; i++) {
+      await ndb.query(`insert into public.attendance (night_id, player_id, arrived_at) values ($1, $2, '2026-12-26 09:00+02'::timestamptz + make_interval(mins => $3))`, [night, players[i].id, i])
+    }
+  }
+  const here = async () => (await ndb.query('select player_id from public.attendance where night_id = $1 order by arrived_at', [night])).rows.map((r) => r.player_id)
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]))
+  const makeTeams = async (bench) => {
+    const r = await as(ndb, who, 'select public.make_teams($1, $2) as r', [night, bench])
+    assert.ok(!r.error, r.error)
+    return r.rows[0].r
+  }
+  await arrive(0, 17)
+  const present = (await here()).map((id, i) => ({ ...byId[id], night_id: night, arrived_at: String(i).padStart(2, '0') }))
+  for (let run = 0; run < 3; run++) {
+    const teams = await splitThree(present, makeTeams)
+    assert.deepEqual(teams.map((x) => x.length).sort().reverse(), threeSizes(17))
+    const avg = teams.map((x) => x.reduce((s, id) => s + score[id], 0) / x.length)
+    assert.ok(Math.max(...avg) - Math.min(...avg) < 6, `averages ${avg}`)
+    assert.ok(teams.filter((x) => x.some((id) => byId[id].position === 'gk')).length === 2)
+  }
+
+  let g = orderThree(await splitThree(present, makeTeams), present, [])
+  assert.deepEqual([g.a.length, g.b.length, g.bench.length], [6, 6, 5])
+  const matches = []
+  for (let num = 1; num <= 8; num++) {
+    const ins = await as(ndb, who, 'insert into public.matches (night_id, num, team_a, team_b, bench) values ($1, $2, $3, $4, $5) returning id', [night, num, g.a, g.b, g.bench])
+    assert.ok(!ins.error, ins.error)
+    // A second phone starting the same match is refused.
+    assert.ok((await as(ndb, who, 'insert into public.matches (night_id, num, team_a, team_b, bench) values ($1, $2, $3, $4, $5)', [night, num, g.b, g.a, g.bench])).error)
+    const winner = ['a', 'b', 'b', 'draw', 'a'][num % 5]
+    await as(ndb, who, `update public.matches set status = 'finished', winner = $2, ended_at = now() where id = $1`, [ins.rows[0].id, winner])
+    if (num === 2) await arrive(17, 19) // two came late
+    if (num === 5) await ndb.query('delete from public.attendance where night_id = $1 and player_id = $2', [night, players[4].id]) // one went home
+    // The next-match screen (new and old versions of the app) reads who is here from suggest_rotation.
+    const s = await as(ndb, who, 'select public.suggest_rotation($1) as r', [ins.rows[0].id])
+    assert.ok(!s.error, s.error)
+    const ids = [...s.rows[0].r.team_a, ...s.rows[0].r.team_b, ...s.rows[0].r.bench]
+    assert.deepEqual(sorted(ids), sorted(await here()))
+    const match = await one(ndb, 'select * from public.matches where id = $1', [ins.rows[0].id])
+    matches.push(match)
+    const x = nextThree({ match, presentIds: ids, playersById: byId, tonightMatches: matches })
+    if (winner === 'draw') assert.equal(x.stays, s.rows[0].r.stays) // the same draw rule as the database
+    assert.deepEqual(sorted([...x.team_a, ...x.team_b, ...x.bench]), sorted(ids))
+    const sizes = [x.team_a, x.team_b, x.bench].map((l) => l.length)
+    assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, String(sizes))
+    g = { a: x.team_a, b: x.team_b, bench: x.bench }
+  }
 })

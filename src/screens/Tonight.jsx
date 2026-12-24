@@ -5,6 +5,8 @@ import { useLoad, useLiveUpdates, usePendingToggles } from '../lib/hooks'
 import { useMember } from '../lib/member'
 import { useSchemaReady } from '../lib/schema'
 import { minPlayers, suggestBench } from '../lib/teams'
+import { canPlayThree, orderThree, splitThree, syncPresent, threeByDefault, threeSizes } from '../lib/threeTeams'
+import { writeStyle } from '../lib/teamStyle'
 import { useSchedule } from '../lib/schedule'
 import { go } from '../lib/router'
 import PageHeader from '../components/PageHeader'
@@ -199,9 +201,11 @@ function LiveCard({ match, goals }) {
 function TeamBuilder({ night, attendance, byId, history, nextNum, teamSize, onCancel }) {
   const presentPlayers = attendance.filter((a) => byId[a.player_id]?.active).map((a) => ({ ...byId[a.player_id], night_id: night.id, arrived_at: a.arrived_at }))
   const extra = Math.max(0, presentPlayers.length - teamSize * 2)
-  // More than two full teams: some wait their turn, or everyone plays (bigger teams, no rotation).
-  const [everyone, setEveryone] = useState(false)
-  const benchCount = everyone ? 0 : extra
+  // More than two full teams: some wait their turn, three teams take turns, or everyone plays
+  // (bigger teams, no rotation).
+  const three = canPlayThree(presentPlayers.length, teamSize)
+  const [picked, setStyle] = useState(() => (threeByDefault(presentPlayers.length, teamSize) ? 'three' : 'wait')) // wait | three | all
+  const style = picked === 'three' && !three ? 'wait' : picked
   const [groups, setGroups] = useState(null)
   const [dealt, setDealt] = useState(0) // each new split deals the players onto the pitch again
   const [view, setView] = useState('pitch') // pitch | edit
@@ -209,11 +213,10 @@ function TeamBuilder({ night, attendance, byId, history, nextNum, teamSize, onCa
   const [message, setMessage] = useState('')
 
   const roll = useCallback(
-    async (bench) => {
+    async (make) => {
       setState('loading')
       try {
-        const { a, b } = await api.makeTeams(night.id, bench)
-        setGroups({ a, b, bench })
+        setGroups(await make())
         setDealt((n) => n + 1)
         play('reveal')
         setState('idle')
@@ -222,20 +225,34 @@ function TeamBuilder({ night, attendance, byId, history, nextNum, teamSize, onCa
         setMessage(t('match.splitFailed'))
       }
     },
-    [night.id],
+    [],
   )
+  const two = async (bench) => ({ ...(await api.makeTeams(night.id, bench)), bench })
+  const makers = {
+    wait: () => two(suggestBench(presentPlayers, history.matches, extra)),
+    all: () => two([]),
+    three: async () => orderThree(await splitThree(presentPlayers, (bench) => api.makeTeams(night.id, bench)), presentPlayers, history.matches),
+  }
 
   useEffect(() => {
-    roll(suggestBench(presentPlayers, history.matches, benchCount))
+    roll(makers[style])
     // only once, when the builder opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Someone came or left while the teams were already on screen: he joins or drops out, the rest stay put.
+  const here = presentPlayers.map((p) => p.id).join()
+  useEffect(() => {
+    if (groups && state !== 'loading') setGroups((g) => syncPresent(g, here ? here.split(',') : [], { three: style === 'three', size: style === 'all' ? Infinity : teamSize }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [here, state])
 
   const start = async () => {
     setState('starting')
     try {
       const m = await api.createMatch({ night_id: night.id, num: nextNum, team_a: groups.a, team_b: groups.b, bench: groups.bench })
       writeManaging(m.id) // whoever starts the match runs it
+      writeStyle(m.id, style === 'three' ? 'three' : 'rotate')
       go(`/match/${m.id}`)
     } catch {
       setState('error')
@@ -254,31 +271,39 @@ function TeamBuilder({ night, attendance, byId, history, nextNum, teamSize, onCa
       ) : (
         <>
           {extra > 0 && (
-            <div className="view-toggle">
-              {[false, true].map((all) => (
-                <button key={String(all)} className={everyone === all ? 'on' : ''} aria-pressed={everyone === all}
+            <div className={`view-toggle${three ? ' three' : ''}`}>
+              {['wait', ...(three ? ['three'] : []), 'all'].map((x) => (
+                <button key={x} className={style === x ? 'on' : ''} aria-pressed={style === x}
                   disabled={state === 'loading'} onClick={() => {
-                    if (all === everyone) return
-                    setEveryone(all)
-                    roll(all ? [] : suggestBench(presentPlayers, history.matches, extra))
+                    if (x === style) return
+                    setStyle(x)
+                    roll(makers[x])
                   }}>
-                  {all
+                  {x === 'all'
                     ? t('match.playSize.all', { a: Math.ceil(presentPlayers.length / 2), b: Math.floor(presentPlayers.length / 2) })
-                    : t('match.playSize.wait', { size: teamSize, count: extra })}
+                    : x === 'three'
+                      ? t('match.playSize.three', { sizes: threeSizes(presentPlayers.length).join(', ') })
+                      : t('match.playSize.wait', { size: teamSize, count: extra })}
                 </button>
               ))}
             </div>
           )}
+          {style === 'three' && <p className="muted small">{t('match.three.help')}</p>}
           <div className="view-toggle">
             <button className={view === 'pitch' ? 'on' : ''} onClick={() => setView('pitch')}>{t('match.viewPitch')}</button>
             <button className={view === 'edit' ? 'on' : ''} onClick={() => setView('edit')}>{t('match.viewEdit')}</button>
           </div>
           {view === 'pitch' ? (
-            <Lineup key={dealt} teamA={groups.a} teamB={groups.b} byId={byId} deal />
+            <Lineup key={dealt} teamA={groups.a} teamB={groups.b} teamC={style === 'three' ? groups.bench : null} byId={byId} deal />
           ) : (
-            <TeamBoard groups={groups} playersById={byId} onChange={setGroups} editable />
+            <TeamBoard groups={groups} playersById={byId} onChange={setGroups} editable three={style === 'three'} />
           )}
-          {view === 'pitch' && groups.bench.length > 0 && (
+          {style === 'three' && (
+            <button className="btn ghost small" disabled={state === 'loading'} onClick={() => setGroups((g) => ({ a: g.b, b: g.bench, bench: g.a }))}>
+              <Icon name="swap" size={18} /> {t('match.three.changeWaiting')}
+            </button>
+          )}
+          {view === 'pitch' && style !== 'three' && groups.bench.length > 0 && (
             <p className="muted small">{t('match.waiting', { names: groups.bench.map((id) => byId[id]?.name).filter(Boolean).join(', ') })}</p>
           )}
           <ShareButton label={t('match.share.teams')} message={t('match.share.teamsText')} file="teams.jpg"
@@ -287,18 +312,18 @@ function TeamBuilder({ night, attendance, byId, history, nextNum, teamSize, onCa
               sub: dayLabel(night?.day ?? today()),
               teamA: groups.a.map((id) => byId[id]?.name ?? '?'),
               teamB: groups.b.map((id) => byId[id]?.name ?? '?'),
-              bench: groups.bench.map((id) => byId[id]?.name).filter(Boolean),
+              [style === 'three' ? 'teamC' : 'bench']: groups.bench.map((id) => byId[id]?.name).filter(Boolean),
             })} />
           {state === 'error' && <p className="err">{message}</p>}
           <div className="row">
-            <button className="btn ghost" onClick={() => roll(groups.bench)} disabled={state !== 'idle' && state !== 'error'}>
+            <button className="btn ghost" onClick={() => roll(style === 'three' ? makers.three : () => two(groups.bench))} disabled={state !== 'idle' && state !== 'error'}>
               <Icon name="dice" size={18} /> {t('match.reroll')}
             </button>
-            <button className="btn" onClick={start} disabled={state === 'starting' || groups.a.length === 0 || groups.b.length === 0}>
+            <button className="btn" onClick={start} disabled={state === 'starting' || state === 'loading' || groups.a.length === 0 || groups.b.length === 0}>
               <Icon name="play" size={18} /> {t('match.startMatch')}
             </button>
           </div>
-          {view === 'edit' && groups.bench.length > 0 && <p className="muted small">{t('match.benchNote')}</p>}
+          {view === 'edit' && style !== 'three' && groups.bench.length > 0 && <p className="muted small">{t('match.benchNote')}</p>}
         </>
       )}
     </section>

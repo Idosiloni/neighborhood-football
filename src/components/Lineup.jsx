@@ -15,23 +15,27 @@ function Spot({ player, side, i = 0, star = false }) {
 
 // The team drawn on a pitch in its formation, attack at the top. Switch between the two teams.
 // deal: players fly in one by one, from the keeper forward (when teams were just made).
-export default function Lineup({ teamA, teamB, byId, deal = false }) {
+// teamC: the third team of a three-team day (the one waiting), as a third tab.
+export default function Lineup({ teamA, teamB, teamC = null, byId, deal = false }) {
   const [side, setSide] = useState('a')
+  const teams = { a: teamA, b: teamB, ...(teamC && { c: teamC }) }
+  const shown = teams[side] ? side : 'a'
   return (
     <div className="lineup">
-      <div className="lineup-tabs" role="tablist">
-        {['a', 'b'].map((s) => (
-          <button key={s} role="tab" aria-selected={side === s} className={`side-${s}${side === s ? ' on' : ''}`} onClick={() => setSide(s)}>
-            {TEAM[s].name}
+      <div className={`lineup-tabs${teamC ? ' three' : ''}`} role="tablist">
+        {Object.keys(teams).map((s) => (
+          <button key={s} role="tab" aria-selected={shown === s} className={`side-${s}${shown === s ? ' on' : ''}`} onClick={() => setSide(s)}>
+            {s === 'c' ? t('match.three.waitingTeam') : TEAM[s].name}
+            {teamC && <span className="count"> {teams[s].length}</span>}
           </button>
         ))}
       </div>
-      <Pitch key={side} ids={side === 'a' ? teamA : teamB} byId={byId} side={side} deal={deal} />
+      <Pitch key={shown} ids={teams[shown]} byId={byId} side={shown} deal={deal} />
     </div>
   )
 }
 
-// One team on the pitch. side: 'a' / 'b' (bib colors) or 'week' (Team of the Week).
+// One team on the pitch. side: 'a' / 'b' (bib colors), 'c' (waiting, no bibs yet) or 'week' (Team of the Week).
 // A team without a keeper shows "rotating in goal", except the Team of the Week (just no keeper).
 export function Pitch({ ids, byId, side, deal = false, star = null }) {
   const f = formation(ids, byId)

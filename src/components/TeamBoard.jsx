@@ -4,15 +4,16 @@ import { TEAM } from '../lib/teamsMeta'
 import { t } from '../i18n'
 
 // Titles are read when shown (the language can change while the app runs).
-const groupsList = () => [
+const groupsList = (three) => [
   { key: 'a', title: TEAM.a.name, cls: 'team-a' },
   { key: 'b', title: TEAM.b.name, cls: 'team-b' },
-  { key: 'bench', title: t('match.bench'), cls: 'bench' },
+  { key: 'bench', title: three ? t('match.three.waitingTeam') : t('match.bench'), cls: 'bench' },
 ]
 
 // Shows both teams and the bench. When editable: tap a player, then tap another to swap them,
 // or tap "העברה לכאן" ("Move here") to move them to a different group.
-export default function TeamBoard({ groups, playersById, onChange, editable = false, marks = {} }) {
+// three: the ones waiting are a team of their own.
+export default function TeamBoard({ groups, playersById, onChange, editable = false, marks = {}, three = false }) {
   const [picked, setPicked] = useState(null) // { id, from }
 
   const tap = (id, from) => {
@@ -39,7 +40,7 @@ export default function TeamBoard({ groups, playersById, onChange, editable = fa
   return (
     <div className="team-board">
       {editable && <p className="hint-line">{picked ? t('match.swapPicked') : t('match.swapHint')}</p>}
-      {groupsList().filter((g) => g.key !== 'bench' || groups.bench.length > 0 || picked).map((g) => (
+      {groupsList(three).filter((g) => g.key !== 'bench' || groups.bench.length > 0 || picked).map((g) => (
         <section key={g.key} className={`team-col ${g.cls}`}>
           <h3>
             {g.title} <span className="count">{groups[g.key].length}</span>

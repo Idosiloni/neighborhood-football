@@ -118,6 +118,11 @@ export default {
     rotate: 'Rotate',
     same: 'Same teams',
     shuffle: 'New teams',
+    turns: 'Next team in',
+    three: '3 new teams',
+    rotateTwo: 'Only 2 teams',
+    turnsHint: 'Winners stay on, and the team that waited comes in and takes the bibs of the team going off.',
+    threeHint: 'A fresh, balanced split of everyone here into 3 teams.',
     rotateHint: 'Winners stay on, the bench comes in.',
     sameHint: 'The same teams as last game. Anyone who just arrived waits, and you can bring them in under "Swaps".',
     shuffleHint: 'A fresh, balanced split of everyone playing.',
@@ -127,6 +132,18 @@ export default {
   playSize: {
     wait: { one: '{size} v {size}, 1 on the bench', other: '{size} v {size}, {count} on the bench' },
     all: 'Everyone plays: {a} v {b}',
+    three: '3 teams: {sizes}',
+  },
+
+  // Three teams taking turns (Tonight.jsx, NextMatch.jsx).
+  three: {
+    waitingTeam: 'Waiting',
+    help: '3 balanced teams that stay together. Winners stay on, and the waiting team replaces the losers.',
+    changeWaiting: 'Another team waits first',
+    whoStays: 'A tie: who stays on?',
+    moved: 'Joining the {team} to even out the numbers: {names}. Not right? Change it under "Swaps".',
+    movedWaiting: 'Joining the waiting team to even out the numbers: {names}.',
+    joined: 'Just arrived and got a team: {names}.',
   },
 
   // ── team board, lineup ──
