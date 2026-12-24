@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { breakLeft, nextState, remaining, resultOf, shownElapsed, startFields, REGULAR_MS, EXTRA_MS } from '../src/lib/clock.js'
+import { breakLeft, missingWinner, nextState, remaining, resultOf, shownElapsed, startFields, REGULAR_MS, EXTRA_MS } from '../src/lib/clock.js'
 
 const T0 = Date.parse('2026-10-31T18:00:00Z')
 const live = (fields = {}) => ({ status: 'live', phase: 'regular', clock_ms: 0, running_since: new Date(T0).toISOString(), ...fields })
@@ -148,4 +148,15 @@ test('resultOf: leader or draw', () => {
   assert.equal(resultOf({ a: 2, b: 1 }), 'a')
   assert.equal(resultOf({ a: 0, b: 1 }), 'b')
   assert.equal(resultOf({ a: 3, b: 3 }), 'draw')
+})
+
+test('ending by hand: a goal is missing when the score does not say who won, or one goal short of the limit', () => {
+  const m = live({ match_minutes: 7, win_goals: 3 })
+  assert.ok(missingWinner(m, goals(0, 0), 'b')) // golden goal nobody marked
+  assert.ok(missingWinner(m, goals(2, 2), 'b'))
+  assert.ok(missingWinner(m, goals(0, 2), 'b')) // first to 3: the third one
+  assert.ok(!missingWinner(m, goals(0, 1), 'b')) // stopped halfway
+  assert.ok(!missingWinner(m, goals(1, 1), 'draw'))
+  assert.ok(!missingWinner({ ...m, phase: 'penalties' }, goals(1, 1), 'a'))
+  assert.ok(!missingWinner(live({ win_goals: 0 }), goals(0, 1), 'b'))
 })

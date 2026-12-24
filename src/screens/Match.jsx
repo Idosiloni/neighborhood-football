@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../data'
 import { useLoad, useLiveUpdates, useTicker } from '../lib/hooks'
 import { useMember } from '../lib/member'
 import { useSchemaReady } from '../lib/schema'
-import { breakLeft, extraMs, formatClock, nextState, periodOf, phaseStart, remaining, rulesOf, scoreOf, shownElapsed, startFields, winGoals } from '../lib/clock'
+import { breakLeft, extraMs, formatClock, missingWinner, nextState, periodOf, phaseStart, remaining, rulesOf, scoreOf, shownElapsed, startFields, winGoals } from '../lib/clock'
 import { TEAM } from '../lib/teamsMeta'
 import { go } from '../lib/router'
 import PageHeader from '../components/PageHeader'
@@ -19,6 +19,8 @@ import { play } from '../lib/sound'
 import { t } from '../i18n'
 import { useOptions } from '../lib/schedule'
 import Loading from '../components/Loading'
+import { overlay } from '../lib/outbox.js'
+import { keepMatch, keptMatch, usePitch } from '../lib/pitch'
 
 // Short beep + vibration when the match changes phase or ends.
 function signal() {
@@ -60,6 +62,11 @@ function useWakeLock(on) {
   }, [on])
 }
 
+// randomUUID is missing on older phones.
+const newId = () =>
+  crypto.randomUUID?.() ??
+  '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16))
+
 export default function Match({ id }) {
   const ready = useSchemaReady()
   if (ready === false) {
@@ -78,22 +85,39 @@ function MatchBody({ id }) {
   const opts = useOptions() // MVP vote and assists only for groups that use them
   const { data: admin } = useLoad(() => api.getAdmin().catch(() => false), [])
   const [managing, setManaging] = useState(() => readManaging() === id)
-  const [m, setM] = useState(null)
-  const [goals, setGoals] = useState([])
-  const [sheet, setSheet] = useState(null) // { kind: 'goal', team, scorer? } | { kind: 'menu' }
-  const saving = useRef(false)
+  const [sheet, setSheet] = useState(null) // { kind: 'goal', team, ending? } | { kind: 'menu' } | { kind: 'lineup' }
+  // Everything tapped here goes through the outbox: it shows at once and is kept until it's saved.
+  const pitch = usePitch()
+  const waiting = pitch.waiting(id)
 
   const { data, error, reload } = useLoad(async () => {
-    const [match, goals, players] = await Promise.all([api.getMatch(id), api.listGoals(id), api.listPlayers()])
-    return { match, goals, players }
+    const mark = pitch.mark()
+    try {
+      const [match, goals, players] = await Promise.all([api.getMatch(id), api.listGoals(id), api.listPlayers()])
+      if (readManaging() === id && match) keepMatch({ match, goals, players })
+      return { match, goals, players, mark }
+    } catch (err) {
+      // No signal while opening the match this phone runs: as it was last seen, plus what waits.
+      const kept = keptMatch(id)
+      if (!kept) throw err
+      return { ...kept, mark: 0 }
+    }
   }, [id])
   useLiveUpdates(reload)
 
+  // Saved: load what the server has now.
   useEffect(() => {
-    if (!data) return
-    setM(data.match)
-    setGoals([...data.goals].sort((x, y) => x.created_at.localeCompare(y.created_at)))
-  }, [data])
+    if (waiting === 0) reload()
+  }, [waiting, reload])
+
+  // What the server said, plus what this phone still has on the way.
+  const version = pitch.version()
+  const { m, goals } = useMemo(() => {
+    if (!data) return { m: null, goals: [] }
+    const shown = overlay(data.match, data.goals, pitch.since(data.mark, id))
+    return { m: shown.match, goals: shown.goals }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, version, id])
 
   // Goals and whistles that happen while this screen is open, on every phone watching.
   // What was already there when it opened is never celebrated again.
@@ -130,23 +154,15 @@ function MatchBody({ id }) {
     if (control && breakDone) signal()
   }, [control, breakDone])
 
-  const update = async (fields, opts) => {
-    setM((cur) => ({ ...cur, ...fields }))
-    try {
-      await api.updateMatch(id, fields, opts)
-    } finally {
-      reload()
-    }
-  }
+  const update = (fields, { onlyLive = false } = {}) => pitch.add({ type: 'match', match: id, fields, onlyLive })
 
   // The manager's phone moves the match forward: end at the goal limit / time, extra time, golden goal.
   useEffect(() => {
-    if (!control || saving.current || !m) return
+    if (!control || !m) return
     const next = nextState(m, goals)
     if (!next) return
-    saving.current = true
     signal()
-    update(next, { onlyLive: true }).finally(() => (saving.current = false))
+    update(next, { onlyLive: true })
   })
 
   if (error && !data) return <main className="page"><p className="err center">{t('common.offline')}</p></main>
@@ -182,36 +198,40 @@ function MatchBody({ id }) {
   const start = () => update(startFields(m))
   const pause = () => update({ clock_ms: shownElapsed(m), running_since: null })
 
-  const addGoal = async (team, scorer, assist) => {
+  const addGoal = (team, scorer, assist) => {
     setSheet(null)
-    const goal = { match_id: id, team, scorer, assist, at_ms: shownElapsed(m) }
-    setGoals((g) => [...g, { ...goal, id: `tmp-${Date.now()}`, created_at: now() }])
+    const goal = { id: newId(), match_id: id, team, scorer, assist, at_ms: shownElapsed(m), created_at: now() }
+    pitch.add({ type: 'goal', match: id, goal })
     navigator.vibrate?.(60)
-    try {
-      await api.addGoal(goal)
-    } finally {
-      reload()
-    }
   }
 
-  const undo = async () => {
+  const undo = () => {
     const lastGoal = goals.at(-1)
     if (!lastGoal || !confirm(t('match.confirmUndo'))) return
-    setGoals((g) => g.slice(0, -1))
-    await api.deleteGoal(lastGoal.id)
+    pitch.add({ type: 'undo', match: id, goalId: lastGoal.id })
     // Undoing the deciding goal reopens the match (paused).
-    if (finished) await api.updateMatch(id, { status: 'live', winner: null, ended_at: null, running_since: null })
-    reload()
+    if (finished) update({ status: 'live', winner: null, ended_at: null, running_since: null })
   }
 
-  const endManually = (winner) => {
+  const finish = (winner) => {
     setSheet(null)
     update({ status: 'finished', winner, clock_ms: shownElapsed(m), running_since: null, ended_at: now() }, { onlyLive: true })
+  }
+  // "Blue won" by hand while the score doesn't say so yet: the deciding goal probably wasn't
+  // marked, so ask for it first (or end without it).
+  const endManually = (winner) => {
+    if (missingWinner(m, goals, winner)) setSheet({ kind: 'goal', team: winner, ending: true })
+    else finish(winner)
   }
 
   const cancelMatch = async () => {
     if (!confirm(t('match.confirmCancel'))) return
-    await api.deleteMatch(id)
+    try {
+      await api.deleteMatch(id)
+    } catch {
+      return alert(t('match.deleteFailed'))
+    }
+    pitch.drop(id)
     writeManaging(null)
     go('/tonight')
   }
@@ -264,6 +284,9 @@ function MatchBody({ id }) {
                   : t('match.untilTime')}
         </span>
       </div>
+
+      {pitch.stuck() && waiting > 0 && <p className="note save-note" role="status">{t('match.savedOnPhone', { count: waiting })}</p>}
+      {pitch.refused(id) && <p className="note save-note err" role="alert">{t('match.notSaved')}</p>}
 
       {waitingPhase && (
         <div className="card phase-banner">
@@ -370,7 +393,10 @@ function MatchBody({ id }) {
 
       {finished && member && (
         <div className="stack">
-          <a className="btn big" href={`#/next/${m.id}`}>{t('match.nextMatchLink')} <Icon name="forward" size={18} /></a>
+          {/* The next teams are worked out from this result, so it has to be saved first. */}
+          {waiting > 0
+            ? <button className="btn big" disabled>{t('match.savingResult')}</button>
+            : <a className="btn big" href={`#/next/${m.id}`}>{t('match.nextMatchLink')} <Icon name="forward" size={18} /></a>}
           {managing && <button className="link-btn" onClick={undo}>{t('match.undoMistake')}</button>}
         </div>
       )}
@@ -402,7 +428,12 @@ function MatchBody({ id }) {
           team={sheet.team}
           players={m[`team_${sheet.team}`].map((pid) => byId[pid]).filter(Boolean)}
           onClose={() => setSheet(null)}
-          onSave={addGoal}
+          title={sheet.ending ? t('match.whoDecided', { team: TEAM[sheet.team].name }) : undefined}
+          onSkip={sheet.ending ? () => finish(sheet.team) : undefined}
+          onSave={(...goal) => {
+            addGoal(...goal)
+            if (sheet.ending) finish(sheet.team)
+          }}
         />
       )}
       {sheet?.kind === 'lineup' && (
@@ -438,12 +469,13 @@ function FinalTicks({ on, left }) {
 }
 
 // Two steps: who scored, then who assisted (both optional).
-function GoalSheet({ team, players, onClose, onSave, askAssist = true }) {
+// onSkip (ending a match by hand): end it without marking a goal.
+function GoalSheet({ team, players, onClose, onSave, onSkip, title, askAssist = true }) {
   const [scorer, setScorer] = useState(undefined)
 
   if (scorer === undefined) {
     return (
-      <Sheet title={t('match.whoScored', { team: TEAM[team].name })} onClose={onClose}>
+      <Sheet title={title ?? t('match.whoScored', { team: TEAM[team].name })} onClose={onClose}>
         <div className="pick-grid">
           {players.map((p) => (
             <button key={p.id} className="pick" onClick={() => (askAssist ? setScorer(p.id) : onSave(team, p.id, null))}>
@@ -456,6 +488,7 @@ function GoalSheet({ team, players, onClose, onSave, askAssist = true }) {
             <span>{t('match.unknown')}</span>
           </button>
         </div>
+        {onSkip && <button className="btn ghost" onClick={onSkip}>{t('match.endWithoutGoal')}</button>}
       </Sheet>
     )
   }

@@ -773,6 +773,8 @@ button.game-link { white-space: nowrap; }
 .clock-card.phase-golden .clock { color: var(--gold); }
 .phase-pill { font-weight: 700; font-size: 0.85rem; color: var(--muted); padding: 1px 10px; border-radius: 999px; }
 
+.save-note { text-align: center; }
+.save-note.err { border-color: var(--danger); background: var(--surface); }
 .phase-banner { text-align: center; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 2px var(--gold), var(--shadow); }
 .phase-banner strong { font-size: 1.2rem; }
 
